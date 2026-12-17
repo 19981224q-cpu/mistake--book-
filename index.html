@@ -123,4 +123,217 @@ async function renderAllQuestions(app){const questions=await getAll('questions')
 
 async function renderQuestionDetail(app,questionId){const q=await getById('questions',questionId);if(!q){location.hash='#/';return}const subject=await getById('subjects',q.subjectId);const topics=q.topicIds?await Promise.all(q.topicIds.map(id=>getById('topics',id))):[];const topicNames=topics.filter(Boolean).map(t=>t.name).join('、');app.innerHTML=`<div class="page"><div class="topbar"><button class="back-btn" onclick="history.back()">‹</button><h1>错题详情</h1><button class="back-btn" id="editBtn">✎</button></div><div class="card"><div class="detail-images" id="detailImages"></div>${q.text?`<div style="margin-bottom:12px;"><strong>题目：</strong><div style="margin-top:4px;white-space:pre-wrap;">${escapeHtml(q.text)}</div></div>`:''}${q.answer?`<div style="margin-bottom:12px;"><strong>答案/解析：</strong><div style="margin-top:4px;white-space:pre-wrap;">${escapeHtml(q.answer)}</div></div>`:''}${q.reason?`<div style="margin-bottom:12px;"><strong>错因备注：</strong><div style="margin-top:4px;white-space:pre-wrap;color:#ef4444;">${escapeHtml(q.reason)}</div></div>`:''}${(q.tags||[]).length>0?`<div style="margin-bottom:12px;"><strong>错因标签：</strong><div style="margin-top:6px;" class="chips">${q.tags.map(t=>`<span class="chip">${escapeHtml(t)}</span>`).join('')}</div></div>`:''}<div style="margin-bottom:12px;"><strong>科目：</strong>${escapeHtml(subject?.name||'')}</div>${topicNames?`<div style="margin-bottom:12px;"><strong>专题：</strong>${escapeHtml(topicNames)}</div>`:''}<div style="margin-bottom:12px;"><strong>创建时间：</strong>${formatDate(q.createdAt)}</div></div><div class="card"><div class="field" style="margin-bottom:0;"><label>掌握状态</label><div class="segmented" id="statusSegmented"><button data-status="unmastered" class="${q.status==='unmastered'?'active':''}">未掌握</button><button data-status="reviewing" class="${q.status==='reviewing'?'active':''}">复习中</button><button data-status="mastered" class="${q.status==='mastered'?'active':''}">已掌握</button></div></div></div><button class="btn btn-danger btn-block" id="deleteBtn">删除这道错题</button></div>`;const ic=document.getElementById('detailImages');if(q.imageIds&&q.imageIds.length>0){for(const id of q.imageIds){const url=await loadImage(id);if(url){const img=document.createElement('img');img.src=url;ic.appendChild(img)}}}else{ic.innerHTML='<div style="text-align:center;color:#94a3b8;padding:20px;">没有图片</div>'}app.querySelectorAll('#statusSegmented button').forEach(b=>b.addEventListener('click',async()=>{q.status=b.dataset.status;await put('questions',q);app.querySelectorAll('#statusSegmented button').forEach(x=>x.classList.remove('active'));b.classList.add('active');showToast('已更新')}));app.querySelector('#editBtn').addEventListener('click',()=>location.hash=`#/edit/${questionId}`);app.querySelector('#deleteBtn').addEventListener('click',async()=>{if(!confirm('确定删除这道错题吗？'))return;if(q.imageIds){for(const id of q.imageIds){await del('images',id);const url=imageCache.get(id);if(url){URL.revokeObjectURL(url);imageCache.delete(id)}}}await del('questions',questionId);history.back()})}
 
-async function renderQuestionForm(app,questionId){let editing=null;if(questionId){editing=await getById('questions',questionId);if(!editing){location.hash='#/';return}}const subjects=await getAll('subjects');const allTopics=await getAll('topics');const hash=location.hash.slice(1);const[,query]=hash.split('?');const params=new URLSearchParams(query||'');const preSubject=params.get('subject')?Number(params.get('subject')):(editing?.subjectId||null);const preTopic=params.get('topic')?Number(params.get('topic')):null;const formData={subjectId:preSubject,topicIds:preTopic?[preTopic]:(editing?.topicIds?[...editing.topicIds]:[]),text:editing?.text||'',answer:editing?.answer||'',reason:editing?.reason||'',tags:editing?.tags?[...editing.tags]:[],status:editing?.status||'unmastered',images:[]};if(editing?.imageIds){for(const id of editing.imageIds){const rec=await getById('images',id);if(rec&&rec.blob){const url=URL.createObjectURL(rec.blob);imageCache.set(id,url);formData.images.push({blob:rec.blob,existingId:id})}}}const PRESET=['概念不清','审题错误','计算错误','不会做','粗心','公式记错','方法不对','时间不够'];app.innerHTML=`<div class="page"><div class="topbar"><button class="back-btn" onclick="history.back()">‹</button><h1>${editing?'编辑错题':'添加错题'}</h1></div><div class="card"><div class="field"><label>科目 *</label><div class="chips" id="subjectChips">${subjects.map(s=>`<span class="chip ${formData.subjectId===s.id?'active':''}" data-id="${s.id}">${escapeHtml(s.name)}</span>`).join('')}</div></div><div class="field" style="margin-bottom:0;"><label>专题 *（可多选）</label><div class="chips" id="topicChips"></div></div></div><div class="card"><div class="field"><label>题目图片</label><div class="image-grid" id="imageGrid"></div><input type="file" id="imageInput" accept="image/*" multiple style="display:none"></div><div class="field"><label>题目文字（可选）</label><textarea class="textarea" id="textInput" placeholder="可以手动输入题目，也可以不填">${escapeHtml(formData.text)}</textarea></div><div class="field" style="margin-bottom:0;"><label>答案/解析（可选）</label><textarea class="textarea" id="answerInput" placeholder="正确答案或解析">${escapeHtml(formData.answer)}</textarea></div></div><div class="card"><div class="field"><label>错因备注 *</label><textarea class="textarea" id="reasonInput" placeholder="这道题为什么做错？比如：公式记错了、审题没看清条件">${escapeHtml(formData.reason)}</textarea></div><div class="field"><label>错因标签（可选）</label><div class="chips" id="tagChips"></div></div><div class="field" style="margin-bottom:0;"><label>掌握状态</label><div class="segmented" id="statusSegmented"><button data-status="unmastered" class="${formData.status==='unmastered'?'active':''}">未掌握</button><button data-status="reviewing" class="${formData.status==='reviewing'?'active':''}">复习中</button><button data-status="mastered" class="${formData.status==='mastered'?'active':''}">已掌握</button></div></div></div><button class="btn btn-primary btn-block" id="saveBtn" style="margin-top:8px;">保存</button></div>`;function renderTopicChips(){const c=document.getElementById('topicChips');if(!formData.subjectId){c.innerHTML='<span style="color:#94a3b8;font-size:13px;">请先选择科目</span>';return}const ts=allTopics.filter(t=>t.subjectId===formData.subjectId);c.innerHTML=ts.map(t=>`<span class="chip ${formData.topicIds.includes(t.id)?'active':''}" data-id="${t.id}">${escapeHtml(t.name)}</span>`).join('')+`<span class="chip add" id="addTopicChip">+ 新建专题</span>`;c.querySelectorAll('.chip[data-id]').forEach(ch=>ch.addEventListener('click',()=>{const id=Number(ch.dataset.id);if(formData.topicIds.includes(id))formData.topicIds=formData.topicIds.filter(x=>x!==id);else formData.topicIds.push(id);ch.classList.toggle('active')}));c.querySelector('#addTopicChip').addEventListener('click',()=>showAddTopicModal(formData.subjectId,nt=>{allTopics.push(nt);formData.topicIds.push(nt.id);renderTopicChips()}))}function renderTagChips(){const c=document.getElementById('tagChips');const all=[...new Set([...PRESET,...formData.tags])];c.innerHTML=all.map(t=>`<span class="chip ${formData.tags.includes(t)?'active':''}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')+`<span class="chip add" id="addTagChip">+ 自定义</span>`;c.querySelectorAll('.chip[data-tag]').forEach(ch=>ch.addEventListener('click',()=>{const t=ch.dataset.tag;if(formData.tags.includes(t))formData.tags=formData.tags.filter(x=>x!==t);else formData.tags.push(t);ch.classList.toggle('active')}));c.querySelector('#addTagChip').addEventListener('click',()=>{const t=prompt('输入自定义标签：');if(t&&t.trim()&&!formData.tags.includes(t.trim())){formData.tags.push(t.trim());renderTagChips()}})}function renderImageGrid(){const c=document.getElementById('imageGrid');const html=formData.images.map((img,i)=>{let url;if(img.existingId)url=imageCache.get(img.existingId)||'';else{if(!img._url)img._url=URL.createObjectURL(img.blob);url=img._url}return`<div class="image-item" data-index="${i}"><img src="${url}" alt=""><button class="remove-btn" data-index="${i}">×</button></div>`}).join('')+`<div class="image-add" id="imageAdd"><div class="plus">+</div><div>添加图片</div></div>`;c.innerHTML=html;c.querySelectorAll('.remove-btn').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const i=Number(b.dataset.index);const img=formData.images[i];if(img._url&&!img.existingId)URL.revokeObjectURL(img._url);formData.images.splice(i,1);renderImageGrid()}));c.querySelector('#imageAdd').addEventListener('click',()=>document.getElementById('imageInput').click())}document.getElementById('imageInput').addEventListener('change',async e=>{const files=Array.from(e.target.files);if(!files.length)return;showToast('正在处理图片...');for(const f of files){try{const b=await compressImage(f);formData.images.push({blob:b})}catch(err){console.error(err)}}e.target.value='';renderImageGrid();showToast(`已添加 ${files.length} 张图片`)});app.querySelectorAll('#subjectChips .chip').forEach(ch=>ch.addEventListener('click',()=>{formData.subjectId=Number(ch.dataset.id);formData.topicIds=[];app.querySelectorAll('#subjectChips .chip').forEach(x=>x.classList.remove('active'));ch.classList.add('active');renderTopicChips()}));app.querySelectorAll('#statusSegmented button').forEach(b=>b.addEventListener('click',()=>{formData.status=b.d
+async function renderQuestionForm(app,questionId){let editing=null;if(questionId){editing=await getById('questions',questionId);if(!editing){location.hash='#/';return}}const subjects=await getAll('subjects');const allTopics=await getAll('topics');const hash=location.hash.slice(1);const[,query]=hash.split('?');const params=new URLSearchParams(query||'');const preSubject=params.get('subject')?Number(params.get('subject')):(editing?.subjectId||null);const preTopic=params.get('topic')?Number(params.get('topic')):null;const formData={subjectId:preSubject,topicIds:preTopic?[preTopic]:(editing?.topicIds?[...editing.topicIds]:[]),text:editing?.text||'',answer:editing?.answer||'',reason:editing?.reason||'',tags:editing?.tags?[...editing.tags]:[],status:editing?.status||'unmastered',images:[]};if(editing?.imageIds){for(const id of editing.imageIds){const rec=await getById('images',id);if(rec&&rec.blob){const url=URL.createObjectURL(rec.blob);imageCache.set(id,url);formData.images.push({blob:rec.blob,existingId:id})}}}const PRESET=['概念不清','审题错误','计算错误','不会做','粗心','公式记错','方法不对','时间不够'];app.innerHTML=`<div class="page"><div class="topbar"><button class="back-btn" onclick="history.back()">‹</button><h1>${editing?'编辑错题':'添加错题'}</h1></div><div class="card"><div class="field"><label>科目 *</label><div class="chips" id="subjectChips">${subjects.map(s=>`<span class="chip ${formData.subjectId===s.id?'active':''}" data-id="${s.id}">${escapeHtml(s.name)}</span>`).join('')}</div></div><div class="field" style="margin-bottom:0;"><label>专题 *（可多选）</label><div class="chips" id="topicChips"></div></div></div><div class="card"><div class="field"><label>题目图片</label><div class="image-grid" id="imageGrid"></div><input type="file" id="imageInput" accept="image/*" multiple style="display:none"></div><div class="field"><label>题目文字（可选）</label><textarea class="textarea" id="textInput" placeholder="可以手动输入题目，也可以不填">${escapeHtml(formData.text)}</textarea></div><div class="field" style="margin-bottom:0;"><label>答案/解析（可选）</label><textarea class="textarea" id="answerInput" placeholder="正确答案或解析">${escapeHtml(formData.answer)}</textarea></div></div><div class="card"><div class="field"><label>错因备注 *</label><textarea class="textarea" id="reasonInput" placeholder="这道题为什么做错？比如：公式记错了、审题没看清条件">${escapeHtml(formData.reason)}</textarea></div><div class="field"><label>错因标签（可选）</label><div class="chips" id="tagChips"></div></div><div class="field" style="margin-bottom:0;"><label>掌握状态</label><div class="segmented" id="statusSegmented"><button data-status="unmastered" class="${formData.status==='unmastered'?'active':''}">未掌握</button><button data-status="reviewing" class="${formData.status==='reviewing'?'active':''}">复习中</button><button data-status="mastered" class="${formData.status==='mastered'?'active':''}">已掌握</button></div></div></div><button class="btn btn-primary btn-block" id="saveBtn" style="margin-top:8px;">保存</button></div>`;function renderTopicChips(){const c=document.getElementById('topicChips');if(!formData.subjectId){c.innerHTML='<span style="color:#94a3b8;font-size:13px;">请先选择科目</span>';return}const ts=allTopics.filter(t=>t.subjectId===formData.subjectId);c.innerHTML=ts.map(t=>`<span class="chip ${formData.topicIds.includes(t.id)?'active':''}" data-id="${t.id}">${escapeHtml(t.name)}</span>`).join('')+`<span class="chip add" id="addTopicChip">+ 新建专题</span>`;c.querySelectorAll('.chip[data-id]').forEach(ch=>ch.addEventListener('click',()=>{const id=Number(ch.dataset.id);if(formData.topicIds.includes(id))formData.topicIds=formData.topicIds.filter(x=>x!==id);else formData.topicIds.push(id);ch.classList.toggle('active')}));c.querySelector('#addTopicChip').addEventListener('click',()=>showAddTopicModal(formData.subjectId,nt=>{allTopics.push(nt);formData.topicIds.push(nt.id);renderTopicChips()}))}function renderTagChips(){const c=document.getElementById('tagChips');const all=[...new Set([...PRESET,...formData.tags])];c.innerHTML=all.map(t=>`<span class="chip ${formData.tags.includes(t)?'active':''}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')+`<span class="chip add" id="addTagChip">+ 自定义</span>`;c.querySelectorAll('.chip[data-tag]').forEach(ch=>ch.addEventListener('click',()=>{const t=ch.dataset.tag;if(formData.tags.includes(t))formData.tags=formData.tags.filter(x=>x!==t);else formData.tags.push(t);ch.classList.toggle('active')}));c.querySelector('#addTagChip').addEventListener('click',()=>{const t=prompt('输入自定义标签：');if(t&&t.trim()&&!formData.tags.includes(t.trim())){formData.tags.push(t.trim());renderTagChips()}})}function renderImageGrid(){const c=document.getElementById('imageGrid');const html=formData.images.map((img,i)=>{let url;if(img.existingId)url=imageCache.get(img.existingId)||'';else{if(!img._url)img._url=URL.createObjectURL(img.blob);url=img._url}return`<div class="image-item" data-index="${i}"><img src="${url}" alt=""><button class="remove-btn" data-index="${i}">×</button></div>`}).join('')+`<div class="image-add" id="imageAdd"><div class="plus">+</div><div>添加图片</div></div>`;c.innerHTML=html;c.querySelectorAll('.remove-btn').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const i=Number(b.dataset.index);const img=formData.images[i];if(img._url&&!img.existingId)URL.revokeObjectURL(img._url);formData.images.splice(i,1);renderImageGrid()}));c.querySelector('#imageAdd').addEventListener('click',()=>document.getElementById('imageInput').click())}document.getElementById('imageInput').addEventListener('change',async e=>{const files=Array.from(e.target.files);if(!files.length)return;showToast('正在处理图片...');for(const f of files){try{const b=await compressImage(f);formData.images.push({blob:b})}catch(err){console.error(err)}}e.target.value='';renderImageGrid();showToast(`已添加 ${files.length} 张图片`)});app.querySelectorAll('#subjectChips .chip').forEach(ch=>ch.addEventListener('click',()=>{formData.subjectId=Number(ch.dataset.id);formData.topicIds=[];app.querySelectorAll('#subjectChips .chip').forEach(x=>x.classList.remove('active'));ch.classList.add('active');renderTopicChips()}));app.querySelectorAll('#statusSegmented button').forEach(b=>b.addEventListener('click',()=>{b.dataset.status;
+app.querySelectorAll('#statusSegmented button').forEach(x => x.classList.remove('active'));
+b.classList.add('active');
+}));
+app.querySelector('#saveBtn').addEventListener('click', async () => {
+  if (!formData.subjectId) { showToast('请选择科目'); return; }
+  if (formData.topicIds.length === 0) { showToast('请至少选择一个专题'); return; }
+  const reason = document.getElementById('reasonInput').value.trim();
+  if (!reason) { showToast('请填写错因备注'); return; }
+  const saveBtn = app.querySelector('#saveBtn');
+  saveBtn.disabled = true;
+  saveBtn.textContent = '保存中...';
+  try {
+    const text = document.getElementById('textInput').value.trim();
+    const answer = document.getElementById('answerInput').value.trim();
+    const imageIds = [];
+    for (const img of formData.images) {
+      if (img.existingId) imageIds.push(img.existingId);
+      else {
+        const id = await add('images', { questionId: editing?.id || 0, blob: img.blob, createdAt: Date.now() });
+        imageIds.push(id);
+      }
+    }
+    if (editing?.imageIds) {
+      const toDel = editing.imageIds.filter(id => !imageIds.includes(id));
+      for (const id of toDel) {
+        await del('images', id);
+        const url = imageCache.get(id);
+        if (url) { URL.revokeObjectURL(url); imageCache.delete(id); }
+      }
+    }
+    const qd = {
+      subjectId: formData.subjectId,
+      topicIds: formData.topicIds,
+      text, answer, reason,
+      tags: formData.tags,
+      status: formData.status,
+      imageIds,
+      createdAt: editing?.createdAt || Date.now(),
+      updatedAt: Date.now()
+    };
+    if (editing) { qd.id = editing.id; await put('questions', qd); }
+    else { await add('questions', qd); }
+    showToast('已保存');
+    setTimeout(() => {
+      if (editing) history.back();
+      else location.hash = `#/topic/${formData.topicIds[0]}`;
+    }, 300);
+  } catch (err) {
+    console.error(err);
+    showToast('保存失败：' + err.message);
+    saveBtn.disabled = false;
+    saveBtn.textContent = '保存';
+  }
+});
+renderTopicChips();
+renderTagChips();
+renderImageGrid();
+                                                 }function showAddSubjectModal() {
+  const m = document.createElement('div');
+  m.className = 'modal-mask';
+  m.innerHTML = `<div class="modal"><h3>添加科目</h3><input class="input" id="subjectNameInput" placeholder="比如：数学、物理、英语"><div class="modal-actions"><button class="btn btn-secondary" id="cancelBtn">取消</button><button class="btn btn-primary" id="confirmBtn">添加</button></div></div>`;
+  document.body.appendChild(m);
+  const input = m.querySelector('#subjectNameInput');
+  setTimeout(() => input.focus(), 100);
+  const close = () => m.remove();
+  m.querySelector('#cancelBtn').addEventListener('click', close);
+  m.querySelector('#confirmBtn').addEventListener('click', async () => {
+    const name = input.value.trim();
+    if (!name) { showToast('请输入科目名称'); return; }
+    await add('subjects', { name, createdAt: Date.now() });
+    close(); router();
+  });
+  m.addEventListener('click', e => { if (e.target === m) close(); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') m.querySelector('#confirmBtn').click(); });
+}
+
+function showAddTopicModal(subjectId, callback) {
+  const m = document.createElement('div');
+  m.className = 'modal-mask';
+  m.innerHTML = `<div class="modal"><h3>新建专题</h3><input class="input" id="topicNameInput" placeholder="比如：二次函数、受力分析"><div class="modal-actions"><button class="btn btn-secondary" id="cancelBtn">取消</button><button class="btn btn-primary" id="confirmBtn">创建</button></div></div>`;
+  document.body.appendChild(m);
+  const input = m.querySelector('#topicNameInput');
+  setTimeout(() => input.focus(), 100);
+  const close = () => m.remove();
+  m.querySelector('#cancelBtn').addEventListener('click', close);
+  m.querySelector('#confirmBtn').addEventListener('click', async () => {
+    const name = input.value.trim();
+    if (!name) { showToast('请输入专题名称'); return; }
+    const topic = { subjectId, name, createdAt: Date.now() };
+    const id = await add('topics', topic);
+    topic.id = id;
+    close();
+    if (callback) callback(topic); else router();
+  });
+  m.addEventListener('click', e => { if (e.target === m) close(); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') m.querySelector('#confirmBtn').click(); });
+}
+
+function showEditSubjectModal(subject) {
+  const m = document.createElement('div');
+  m.className = 'modal-mask';
+  m.innerHTML = `<div class="modal"><h3>编辑科目</h3><input class="input" id="subjectNameInput" value="${escapeHtml(subject.name)}"><div class="modal-actions"><button class="btn btn-danger" id="deleteBtn">删除</button><button class="btn btn-secondary" id="cancelBtn">取消</button><button class="btn btn-primary" id="confirmBtn">保存</button></div></div>`;
+  document.body.appendChild(m);
+  const input = m.querySelector('#subjectNameInput');
+  const close = () => m.remove();
+  m.querySelector('#cancelBtn').addEventListener('click', close);
+  m.querySelector('#confirmBtn').addEventListener('click', async () => {
+    const name = input.value.trim();
+    if (!name) { showToast('请输入科目名称'); return; }
+    subject.name = name;
+    await put('subjects', subject);
+    close(); router();
+  });
+  m.querySelector('#deleteBtn').addEventListener('click', async () => {
+    if (!confirm(`删除科目"${subject.name}"？该科目下的专题和错题也会一并删除。`)) return;
+    const topics = await getAllByIndex('topics', 'subjectId', subject.id);
+    for (const t of topics) await del('topics', t.id);
+    const questions = await getAllByIndex('questions', 'subjectId', subject.id);
+    for (const q of questions) {
+      if (q.imageIds) {
+        for (const id of q.imageIds) {
+          await del('images', id);
+          const url = imageCache.get(id);
+          if (url) { URL.revokeObjectURL(url); imageCache.delete(id); }
+        }
+      }
+      await del('questions', q.id);
+    }
+    await del('subjects', subject.id);
+    close(); location.hash = '#/';
+  });
+  m.addEventListener('click', e => { if (e.target === m) close(); });
+}
+async function exportData() {
+  try {
+    const subjects = await getAll('subjects');
+    const topics = await getAll('topics');
+    const questions = await getAll('questions');
+    const images = await getAll('images');
+    const imagesData = [];
+    for (const img of images) {
+      const data = await blobToBase64(img.blob);
+      imagesData.push({ id: img.id, questionId: img.questionId, data, createdAt: img.createdAt });
+    }
+    const data = { version: 1, exportedAt: Date.now(), subjects, topics, questions, images: imagesData };
+    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `错题本备份_${formatDate(Date.now())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('已导出备份');
+  } catch (e) {
+    console.error(e);
+    showToast('导出失败：' + e.message);
+  }
+}
+
+async function importData(file) {
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (!confirm('导入会覆盖当前所有数据，确定吗？')) return;
+    for (const store of ['subjects', 'topics', 'questions', 'images']) {
+      const all = await getAll(store);
+      for (const item of all) await del(store, item.id);
+    }
+    for (const s of data.subjects || []) await put('subjects', s);
+    for (const t of data.topics || []) await put('topics', t);
+    for (const q of data.questions || []) await put('questions', q);
+    for (const img of data.images || []) {
+      const blob = base64ToBlob(img.data);
+      await put('images', { id: img.id, questionId: img.questionId, blob, createdAt: img.createdAt });
+    }
+    showToast('导入完成');
+    router();
+  } catch (e) {
+    console.error(e);
+    showToast('导入失败：' + e.message);
+  }
+}
+
+async function router() {
+  const hash = location.hash.slice(1) || '/';
+  const [path] = hash.split('?');
+  const parts = path.split('/').filter(Boolean);
+  const app = document.getElementById('app');
+  if (parts.length === 0) await renderHome(app);
+  else if (parts[0] === 'subject' && parts[1]) await renderSubject(app, Number(parts[1]));
+  else if (parts[0] === 'topic' && parts[1]) await renderTopic(app, Number(parts[1]));
+  else if (parts[0] === 'question' && parts[1]) await renderQuestionDetail(app, Number(parts[1]));
+  else if (parts[0] === 'add') await renderQuestionForm(app, null);
+  else if (parts[0] === 'edit' && parts[1]) await renderQuestionForm(app, Number(parts[1]));
+  else if (parts[0] === 'all') await renderAllQuestions(app);
+  else await renderHome(app);
+}
+
+async function init() {
+  try {
+    await openDB();
+  } catch (e) {
+    console.error(e);
+    document.getElementById('app').innerHTML = '<div class="page"><div class="empty"><div class="empty-icon">⚠️</div><div class="empty-text">无法打开数据库</div><div class="empty-hint">请确保浏览器支持 IndexedDB，且不在隐私模式下</div></div></div>';
+    return;
+  }
+  window.addEventListener('hashchange', router);
+  router();
+}
+init();
+</script>
+</body>
+</html>
